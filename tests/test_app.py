@@ -139,6 +139,17 @@ class SmartPostTests(unittest.TestCase):
         self.assertIsNone(regen.json()["approved_at"])
         self.assertEqual(regen.json()["post_text"], "Regenerated concise post.")
 
+    def test_gemini_provider_requires_api_key(self) -> None:
+        from app.agent.graph import _model
+        from app.config import get_settings
+
+        get_settings.cache_clear()
+        with patch.dict(os.environ, {"LLM_PROVIDER": "gemini", "GOOGLE_API_KEY": ""}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                _model()
+            self.assertIn("GOOGLE_API_KEY", str(ctx.exception))
+        get_settings.cache_clear()
+
 
 if __name__ == "__main__":
     unittest.main()

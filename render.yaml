@@ -15,8 +15,8 @@ services:
     envVars:
       - fromGroup: smartpost-shared
       - key: LLM_PROVIDER
-        value: openai
-      - key: OPENAI_API_KEY
+        value: gemini
+      - key: GOOGLE_API_KEY
         sync: false
       - key: TOKEN_ENCRYPTION_KEY
         generateValue: true

@@ -91,6 +91,8 @@ async def create_draft(
             detail = "OpenAI rejected the API key. Check OPENAI_API_KEY in the local .env or Render environment."
         elif error_name in {"ConnectError", "ConnectionError"} or "ollama" in str(exc).lower():
             detail = f"Local LLM error ({error_name}): {exc}. Make sure Ollama is running and the model is pulled."
+        elif error_name in {"ResourceExhausted", "PermissionDenied", "InvalidArgument"} or "google" in str(exc).lower() or "gemini" in str(exc).lower():
+            detail = f"Gemini API error ({error_name}): {exc}. Check GOOGLE_API_KEY and quota limits."
         else:
             detail = f"Agent workflow failed ({error_name}). Check model configuration and service logs."
         raise HTTPException(status_code=502, detail=detail) from exc

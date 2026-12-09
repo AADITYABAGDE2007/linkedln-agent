@@ -34,11 +34,25 @@ def _model() -> BaseChatModel:
             base_url=settings.ollama_base_url,
             temperature=0.2,
         )
+    if provider == "gemini":
+        if not settings.google_api_key:
+            raise RuntimeError("GOOGLE_API_KEY is not configured")
+        try:
+            from langchain_google_genai import ChatGoogleGenerativeAI
+        except ImportError as exc:
+            raise RuntimeError(
+                "langchain-google-genai is not installed. Run: pip install langchain-google-genai"
+            ) from exc
+        return ChatGoogleGenerativeAI(
+            model=settings.gemini_model,
+            google_api_key=settings.google_api_key,
+            temperature=0.2,
+        )
     if provider == "openai":
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is not configured")
         return ChatOpenAI(model=settings.openai_model, api_key=settings.openai_api_key, temperature=0.2)
-    raise RuntimeError(f"Unsupported LLM_PROVIDER: {settings.llm_provider!r}. Use 'ollama' or 'openai'.")
+    raise RuntimeError(f"Unsupported LLM_PROVIDER: {settings.llm_provider!r}. Use 'ollama', 'gemini', or 'openai'.")
 
 
 def _invoke_structured(schema: type[T], messages: list[BaseMessage]) -> T:
