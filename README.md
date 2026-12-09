@@ -6,12 +6,14 @@ SmartPost AI turns certificate text or an image into a reviewed LinkedIn post dr
 
 1. Use Python 3.14 (pinned in `.python-version`).
 2. If `.env` does not exist, copy `.env.example` to `.env`. If it already exists, keep it and add only the missing variables from `.env.example`; do not overwrite it. Never commit `.env`.
-3. Set `APP_ACCESS_TOKEN`, `TOKEN_ENCRYPTION_KEY`, and a private `SMARTPOST_UI_PASSWORD` in `.env`. Keep the existing `OPENAI_API_KEY` value.
+3. Set `APP_ACCESS_TOKEN`, `TOKEN_ENCRYPTION_KEY`, and a private `SMARTPOST_UI_PASSWORD` in `.env`.
+   - For **local Ollama** (default): keep `LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL=http://localhost:11434`, and `OLLAMA_MODEL=qwen2.5vl:3b` (run `ollama pull qwen2.5vl:3b` once).
+   - For **OpenAI**: set `LLM_PROVIDER=openai` and provide `OPENAI_API_KEY`.
 4. Create a virtual environment and install dependencies with `python -m venv .venv`, `.venv\\Scripts\\Activate.ps1` (Windows PowerShell), then `pip install -r requirements.txt`.
 5. Start the API with `uvicorn app.main:app --reload`.
 6. In another terminal, start the interface with `streamlit run frontend/Home.py` and enter your `SMARTPOST_UI_PASSWORD` in the sidebar.
 
-The app uses SQLite for local development. Set `DATABASE_URL` to a managed PostgreSQL URL for deployment. This folder is not currently a Git repository, so push this project to a Git provider (excluding `.env`) before deploying through a Render Blueprint. In Render, create a Postgres database first, then deploy the root `render.yaml` Blueprint. Render generates the API access and encryption secrets and wires the UI to the API; enter the OpenAI key, database connection string, and a private UI password when prompted. For a lasting database, use a paid Render Postgres plan: Render's free Postgres database expires after 30 days. Free web services can also sleep when idle.
+The app uses SQLite for local development. Set `DATABASE_URL` to a managed PostgreSQL URL for deployment. Push this repository to GitHub (excluding `.env`) before deploying through a Render Blueprint. In Render, create a Postgres database first, then deploy the root `render.yaml` Blueprint (which sets `LLM_PROVIDER=openai` for cloud deployment). Render generates the API access and encryption secrets and wires the UI to the API; enter the OpenAI key, database connection string, and a private UI password when prompted. For a lasting database, use a paid Render Postgres plan: Render's free Postgres database expires after 30 days. Free web services can also sleep when idle.
 
 After Render creates `smartpost-api`, copy its `https://...onrender.com` URL. In the API service's Environment settings, add `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, and `LINKEDIN_REDIRECT_URI=https://<smartpost-api-url>/auth/linkedin/callback`. Register that exact callback URL in the LinkedIn Developer Portal. Add optional `TAVILY_API_KEY` and `LANGSMITH_API_KEY` there if you want those integrations.
 

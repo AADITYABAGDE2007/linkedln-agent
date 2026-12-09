@@ -14,6 +14,8 @@ services:
     healthCheckPath: /health
     envVars:
       - fromGroup: smartpost-shared
+      - key: LLM_PROVIDER
+        value: openai
       - key: OPENAI_API_KEY
         sync: false
       - key: TOKEN_ENCRYPTION_KEY

@@ -85,6 +85,8 @@ async def create_draft(
             detail = "OpenAI rejected the request because this API account has no available credits or has reached its usage limit. Check OpenAI billing/limits and retry."
         elif error_name in {"OpenAIAuthenticationError", "AuthenticationError"}:
             detail = "OpenAI rejected the API key. Check OPENAI_API_KEY in the local .env or Render environment."
+        elif error_name in {"ConnectError", "ConnectionError"} or "ollama" in str(exc).lower():
+            detail = f"Local LLM error ({error_name}): {exc}. Make sure Ollama is running and the model is pulled."
         else:
             detail = f"Agent workflow failed ({error_name}). Check model configuration and service logs."
         raise HTTPException(status_code=502, detail=detail) from exc
