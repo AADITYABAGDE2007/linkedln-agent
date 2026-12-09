@@ -1,0 +1,38 @@
+envVarGroups:
+  - name: smartpost-shared
+    envVars:
+      - key: APP_ACCESS_TOKEN
+        generateValue: true
+
+services:
+  - type: web
+    name: smartpost-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: smartpost-shared
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+
+  - type: web
+    name: smartpost-ui
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run frontend/Home.py --server.address 0.0.0.0 --server.port $PORT
+    envVars:
+      - fromGroup: smartpost-shared
+      - key: SMARTPOST_API_URL
+        fromService:
+          name: smartpost-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: SMARTPOST_UI_PASSWORD
+        sync: false

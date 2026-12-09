@@ -1,0 +1,1 @@
+"""SmartPost AI application package."""
