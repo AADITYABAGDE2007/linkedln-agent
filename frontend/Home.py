@@ -1,8 +1,15 @@
 import hmac
 import os
+import sys
+from pathlib import Path
 
 import requests
 import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 from app.config import get_settings
 
 st.set_page_config(page_title="SmartPost AI", page_icon="✦", layout="wide")
