@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.agent.graph import agent_graph
+from app.agent.graph import agent_graph, evaluate_post, revise_post
 from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.linkedin import authorization_url, exchange_code, fetch_analytics, publish_text_post
@@ -38,6 +38,10 @@ app = FastAPI(title="SmartPost AI", description="Certificate-to-LinkedIn-post ag
 class DraftEdit(BaseModel):
     post_text: str = Field(min_length=1, max_length=3000)
     hashtags: list[str] = Field(default_factory=list, max_length=10)
+
+
+class RegenerateRequest(BaseModel):
+    feedback: str = Field(default="", max_length=1000)
 
 
 def _serialize(draft: Draft) -> dict:
@@ -154,6 +158,46 @@ def approve_draft(draft_id: str):
             raise HTTPException(status_code=409, detail="This draft is currently being published")
         draft.status = "approved"
         draft.approval_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(draft)
+        return _serialize(draft)
+
+
+@app.post("/api/drafts/{draft_id}/regenerate", dependencies=[Depends(require_app_token)])
+def regenerate_draft(draft_id: str, body: RegenerateRequest | None = None):
+    feedback = (body.feedback if body else "").strip()
+    with SessionLocal() as db:
+        draft = db.get(Draft, draft_id)
+        if not draft:
+            raise HTTPException(status_code=404, detail="Draft not found")
+        if draft.status in ("publishing", "published"):
+            raise HTTPException(status_code=409, detail="A publishing or published draft cannot be regenerated")
+        cert = json.loads(draft.certificate_json)
+        prev_eval = json.loads(draft.evaluation_json)
+        issues = list(prev_eval.get("issues", []))
+        if feedback:
+            issues.append(f"User feedback: {feedback}")
+        elif not issues:
+            issues.append("Write a fresh alternative angle while keeping all certificate facts accurate and concise.")
+        state = {
+            "certificate": cert,
+            "post_text": draft.post_text,
+            "hashtags": json.loads(draft.hashtags_json),
+            "evaluation": {"passed": False, "score": prev_eval.get("score", 0), "issues": issues},
+            "revision_count": 0,
+        }
+        try:
+            revised = revise_post(state)
+            state.update(revised)
+            evaluated = evaluate_post(state)
+        except Exception as exc:
+            logger.exception("Draft regeneration failed")
+            raise HTTPException(status_code=502, detail=f"Regeneration failed ({type(exc).__name__})") from exc
+        draft.post_text = state.get("post_text", draft.post_text)
+        draft.hashtags_json = json.dumps(state.get("hashtags", []), ensure_ascii=False)
+        draft.evaluation_json = json.dumps(evaluated.get("evaluation", {}), ensure_ascii=False)
+        draft.status = "pending_approval"
+        draft.approval_at = None
         db.commit()
         db.refresh(draft)
         return _serialize(draft)

@@ -108,6 +108,37 @@ class SmartPostTests(unittest.TestCase):
         self.assertEqual(published.json()["status"], "published")
         self.assertEqual(published.json()["published_post_urn"], "urn:li:share:12345")
 
+    def test_regenerate_draft_resets_approval(self) -> None:
+        fake_state = {
+            "status": "pending_approval",
+            "certificate": {"recipient_name": "Aaditya", "course_or_credential": "AI", "issuer": "Org"},
+            "post_text": "Initial draft.",
+            "hashtags": ["AI"],
+            "evaluation": {"passed": True, "score": 85, "issues": []},
+        }
+        with patch("app.main.agent_graph.invoke", return_value=fake_state):
+            created = self.client.post(
+                "/api/drafts",
+                headers=self.headers,
+                data={"certificate_text": "Aaditya completed AI at Org", "research": "false"},
+            )
+        draft_id = created.json()["id"]
+        self.assertEqual(self.client.post(f"/api/drafts/{draft_id}/approve", headers=self.headers).status_code, 200)
+
+        with (
+            patch("app.main.revise_post", return_value={"post_text": "Regenerated concise post.", "hashtags": ["AI", "Cert"], "revision_count": 1}),
+            patch("app.main.evaluate_post", return_value={"evaluation": {"passed": True, "score": 95, "issues": []}}),
+        ):
+            regen = self.client.post(
+                f"/api/drafts/{draft_id}/regenerate",
+                headers=self.headers,
+                json={"feedback": "make it shorter"},
+            )
+        self.assertEqual(regen.status_code, 200)
+        self.assertEqual(regen.json()["status"], "pending_approval")
+        self.assertIsNone(regen.json()["approved_at"])
+        self.assertEqual(regen.json()["post_text"], "Regenerated concise post.")
+
 
 if __name__ == "__main__":
     unittest.main()
