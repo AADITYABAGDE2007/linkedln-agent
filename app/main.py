@@ -4,6 +4,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from urllib.parse import quote_plus
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -238,8 +239,17 @@ async def publish_draft(draft_id: str):
 def linkedin_status():
     with SessionLocal() as db:
         item = db.get(LinkedInCredential, 1)
-        return {"connected": bool(item), "member_name": item.member_name if item else None,
-                "expires_at": item.expires_at.isoformat() if item else None}
+        if not item:
+            return {"connected": False, "member_name": None, "member_sub": None, "expires_at": None, "expired": False}
+        exp = item.expires_at if item.expires_at.tzinfo else item.expires_at.replace(tzinfo=timezone.utc)
+        expired = exp < datetime.now(timezone.utc)
+        return {
+            "connected": not expired,
+            "member_name": item.member_name,
+            "member_sub": item.member_sub,
+            "expires_at": item.expires_at.isoformat(),
+            "expired": expired,
+        }
 
 
 @app.get("/api/linkedin/authorize-url", dependencies=[Depends(require_app_token)])
@@ -252,12 +262,20 @@ def linkedin_authorize_url():
 
 @app.get("/auth/linkedin/callback")
 async def linkedin_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    frontend = get_settings().frontend_url.strip().rstrip("/")
     if error:
+        if frontend:
+            return RedirectResponse(url=f"{frontend}/?linkedin=error&reason={quote_plus(error)}", status_code=302)
         return {"status": "not_connected", "message": "LinkedIn authorization was declined or failed."}
     if not code or not state:
         raise HTTPException(status_code=400, detail="LinkedIn callback is missing code or state")
-    name, _, _, _ = await exchange_code(code, state)
-    return {"status": "connected", "member_name": name, "message": "LinkedIn connected. Return to SmartPost AI."}
+    name, sub, _, _ = await exchange_code(code, state)
+    if frontend:
+        return RedirectResponse(
+            url=f"{frontend}/?linkedin=connected&member={quote_plus(name)}&sub={quote_plus(sub)}",
+            status_code=302,
+        )
+    return {"status": "connected", "member_name": name, "member_sub": sub, "message": "LinkedIn connected. Return to SmartPost AI."}
 
 
 @app.get("/api/analytics", dependencies=[Depends(require_app_token)])

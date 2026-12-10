@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     linkedin_client_secret: str = ""
     linkedin_redirect_uri: str = ""
     public_base_url: str = ""
+    frontend_url: str = "http://localhost:8501"
     linkedin_scopes: str = "openid profile w_member_social"
     linkedin_api_version: str = "202609"
     max_upload_mb: int = 10

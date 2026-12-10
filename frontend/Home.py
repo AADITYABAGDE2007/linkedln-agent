@@ -14,11 +14,21 @@ from app.config import get_settings
 
 st.set_page_config(page_title="SmartPost AI", page_icon="✦", layout="centered")
 
+@st.cache_resource
+def _http_session() -> requests.Session:
+    return requests.Session()
+
+
+http = _http_session()
+
 settings = get_settings()
 ui_password = settings.smartpost_ui_password
 if not ui_password:
     st.error("SMARTPOST_UI_PASSWORD is not configured. Set it in .env or Render environment.")
     st.stop()
+
+li_callback_state = st.query_params.get("linkedin", "")
+li_callback_member = st.query_params.get("member", "")
 
 with st.sidebar:
     st.title("✦ SmartPost AI")
@@ -26,7 +36,10 @@ with st.sidebar:
     api_url = st.text_input("Backend URL", os.getenv("SMARTPOST_API_URL", "http://localhost:8000")).rstrip("/")
     entered_password = st.text_input("UI password", type="password")
     if not hmac.compare_digest(entered_password, ui_password):
-        st.info("Enter the UI password to continue.")
+        if li_callback_state == "connected":
+            st.success(f"LinkedIn connected ({li_callback_member or 'verified'})! Enter your UI password above.")
+        else:
+            st.info("Enter the UI password to continue.")
         st.stop()
 
     api_token = settings.app_access_token
@@ -34,6 +47,14 @@ with st.sidebar:
         st.error("APP_ACCESS_TOKEN is not configured for the UI service.")
         st.stop()
     headers = {"X-App-Token": api_token}
+
+    if li_callback_state in ("connected", "error") or "li_status" not in st.session_state:
+        try:
+            r = http.get(f"{api_url}/api/linkedin/status", headers=headers, timeout=15)
+            r.raise_for_status()
+            st.session_state["li_status"] = r.json()
+        except requests.RequestException:
+            st.session_state.setdefault("li_status", {"connected": False})
 
     st.divider()
     research_enabled = st.toggle("Research credential context (Tavily)", value=False)
@@ -43,29 +64,38 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    st.subheader("LinkedIn")
-    if st.button("Check connection", use_container_width=True):
+    st.subheader("LinkedIn Account")
+    li = st.session_state.get("li_status", {})
+    if li.get("connected"):
+        st.success(f"Connected: **{li.get('member_name') or 'LinkedIn Member'}**")
+        if li.get("member_sub"):
+            st.caption(f"LinkedIn ID: `{li['member_sub']}`")
+    elif li.get("expired"):
+        st.warning("LinkedIn session expired. Please reconnect.")
+    else:
+        st.warning("Not connected yet.")
+
+    c_conn, c_ref = st.columns([3, 1])
+    if c_conn.button("Connect / Switch" if li.get("connected") else "Connect LinkedIn", use_container_width=True):
         try:
-            r = requests.get(f"{api_url}/api/linkedin/status", headers=headers, timeout=20)
-            r.raise_for_status()
-            st.session_state["li_status"] = r.json()
-        except requests.RequestException as exc:
-            st.error(str(exc))
-    if "li_status" in st.session_state:
-        li = st.session_state["li_status"]
-        st.caption(f"Connected as **{li['member_name']}**" if li["connected"] else "Not connected yet.")
-    if st.button("Connect LinkedIn", use_container_width=True):
-        try:
-            r = requests.get(f"{api_url}/api/linkedin/authorize-url", headers=headers, timeout=20)
+            r = http.get(f"{api_url}/api/linkedin/authorize-url", headers=headers, timeout=15)
             r.raise_for_status()
             st.link_button("Authorize on LinkedIn ↗", r.json()["url"], use_container_width=True)
+        except requests.RequestException as exc:
+            st.error(str(exc))
+    if c_ref.button("↻", help="Refresh LinkedIn status", use_container_width=True):
+        try:
+            r = http.get(f"{api_url}/api/linkedin/status", headers=headers, timeout=15)
+            r.raise_for_status()
+            st.session_state["li_status"] = r.json()
+            st.rerun()
         except requests.RequestException as exc:
             st.error(str(exc))
 
     with st.expander("Analytics & History"):
         if st.button("Load analytics", use_container_width=True):
             try:
-                r = requests.get(f"{api_url}/api/analytics", headers=headers, timeout=45)
+                r = http.get(f"{api_url}/api/analytics", headers=headers, timeout=45)
                 r.raise_for_status()
                 st.session_state["analytics"] = r.json()
             except requests.HTTPError as exc:
@@ -80,7 +110,7 @@ with st.sidebar:
 
         if st.button("Load recent drafts", use_container_width=True):
             try:
-                r = requests.get(f"{api_url}/api/drafts?limit=10", headers=headers, timeout=20)
+                r = http.get(f"{api_url}/api/drafts?limit=10", headers=headers, timeout=20)
                 r.raise_for_status()
                 st.session_state["recent_drafts"] = r.json()
             except requests.RequestException as exc:
@@ -104,6 +134,18 @@ def _format_draft_markdown(draft: dict) -> str:
 
 
 st.title("✦ SmartPost AI")
+if li_callback_state == "connected":
+    st.success(f"LinkedIn connected successfully as **{li_callback_member or st.session_state.get('li_status', {}).get('member_name') or 'LinkedIn Member'}**!")
+    st.query_params.clear()
+elif li_callback_state == "error":
+    st.error("LinkedIn authorization was cancelled or failed.")
+    st.query_params.clear()
+
+li_top = st.session_state.get("li_status", {})
+if li_top.get("connected"):
+    st.caption(f"🟢 LinkedIn Connected: **{li_top.get('member_name') or 'LinkedIn Member'}** (ID: `{li_top.get('member_sub') or '—'}`)")
+else:
+    st.caption("🔴 LinkedIn Not Connected — connect your account from the sidebar to publish posts.")
 if not st.session_state["messages"]:
     with st.chat_message("assistant"):
         st.write(
@@ -148,7 +190,7 @@ if active and active.get("status") != "published":
             )
             if st.button("Save edits", key=f"save-{active['id']}"):
                 try:
-                    r = requests.patch(
+                    r = http.patch(
                         f"{api_url}/api/drafts/{active['id']}",
                         headers=headers,
                         json={"post_text": edited_text, "hashtags": edited_tags.split()},
@@ -172,13 +214,13 @@ if active and active.get("status") != "published":
                 try:
                     st.write("Recording approval...")
                     if active.get("status") != "approved":
-                        r_app = requests.post(f"{api_url}/api/drafts/{active['id']}/approve", headers=headers, timeout=30)
+                        r_app = http.post(f"{api_url}/api/drafts/{active['id']}/approve", headers=headers, timeout=30)
                         r_app.raise_for_status()
                         active = r_app.json()
                         st.session_state["active_draft"] = active
 
                     st.write("Publishing post to LinkedIn...")
-                    r_pub = requests.post(f"{api_url}/api/drafts/{active['id']}/publish", headers=headers, timeout=60)
+                    r_pub = http.post(f"{api_url}/api/drafts/{active['id']}/publish", headers=headers, timeout=60)
                     if r_pub.status_code in (401, 409):
                         detail = r_pub.json().get("detail", "Connect LinkedIn first.")
                         status.update(label="Approved (LinkedIn not connected)", state="complete", expanded=True)
@@ -214,7 +256,7 @@ if active and active.get("status") != "published":
                         st.write("Analyzing rejection feedback...")
                         st.write("Thinking through a new version...")
                         st.write("Generating & evaluating updated post...")
-                        r_reg = requests.post(
+                        r_reg = http.post(
                             f"{api_url}/api/drafts/{active['id']}/regenerate",
                             headers=headers,
                             json={"feedback": feedback},
@@ -267,7 +309,7 @@ if prompt:
                 st.write("2. Thinking & validating required fields...")
                 st.write("3. Generating LinkedIn post & running quality check...")
                 files = {"image": (uploaded.name, image_bytes, uploaded.type)} if uploaded else None
-                response = requests.post(
+                response = http.post(
                     f"{api_url}/api/drafts",
                     headers=headers,
                     data={"certificate_text": user_text, "research": str(research_enabled).lower()},

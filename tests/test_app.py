@@ -150,6 +150,31 @@ class SmartPostTests(unittest.TestCase):
             self.assertIn("GOOGLE_API_KEY", str(ctx.exception))
         get_settings.cache_clear()
 
+    def test_linkedin_status_and_callback_redirect(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from app.config import get_settings
+
+        status_resp = self.client.get("/api/linkedin/status", headers=self.headers)
+        self.assertEqual(status_resp.status_code, 200)
+        self.assertFalse(status_resp.json()["connected"])
+        self.assertIsNone(status_resp.json()["member_sub"])
+
+        get_settings.cache_clear()
+        with (
+            patch.dict(os.environ, {"FRONTEND_URL": "https://smartpost-ui.onrender.com"}, clear=False),
+            patch(
+                "app.main.exchange_code",
+                new=AsyncMock(return_value=("Aaditya Bagde", "sub-123", "tok", datetime.now(timezone.utc) + timedelta(days=30))),
+            ),
+        ):
+            cb = self.client.get("/auth/linkedin/callback?code=abc&state=xyz", follow_redirects=False)
+        get_settings.cache_clear()
+        self.assertEqual(cb.status_code, 302)
+        self.assertEqual(
+            cb.headers["location"],
+            "https://smartpost-ui.onrender.com/?linkedin=connected&member=Aaditya+Bagde&sub=sub-123",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
